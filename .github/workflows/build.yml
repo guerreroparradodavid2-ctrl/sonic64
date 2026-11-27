@@ -5,12 +5,20 @@ on:
 jobs:
   build:
     runs-on: ubuntu-latest
-    container:
-      image: ghcr.io/dragonminded/libdragon:latest
     steps:
       - uses: actions/checkout@v4
+      - name: Buscar imagen de libdragon
+        run: |
+          for img in ghcr.io/dragonminded/libdragon:latest anacierdem/libdragon:latest anacierdem/libdragon:preview ghcr.io/anacierdem/libdragon:latest; do
+            echo "Probando $img"
+            if docker pull "$img"; then
+              echo "IMG=$img" >> "$GITHUB_ENV"
+              break
+            fi
+          done
+          grep -q IMG "$GITHUB_ENV" || { echo "NINGUNA IMAGEN FUNCIONA"; exit 1; }
       - name: Compilar
-        run: make
+        run: docker run --rm -v "$PWD":/work -w /work "$IMG" make
       - name: Guardar ROM
         uses: actions/upload-artifact@v4
         with:
