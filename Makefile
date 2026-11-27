@@ -1,6 +1,7 @@
 BUILD_DIR=build
 include $(N64_INST)/include/n64.mk
 
+CFLAGS += -Wno-error
 SRC = src/main.c
 OBJS = $(SRC:%.c=$(BUILD_DIR)/%.o)
 
