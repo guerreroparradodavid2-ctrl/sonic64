@@ -1,0 +1,78 @@
+name: Sonic Mania Linux ARM64
+on:
+  push:
+    branches: [mania-linux]
+  workflow_dispatch:
+jobs:
+  build:
+    runs-on: ubuntu-24.04-arm
+    strategy:
+      fail-fast: false
+      matrix:
+        sub: [OGL, SDL2]
+    steps:
+      - uses: actions/checkout@v4
+      - name: Dependencias
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y build-essential cmake pkg-config git zip \
+            libglew-dev libglfw3-dev libtheora-dev libogg-dev libsdl2-dev
+      - name: Descargar el codigo (decompilacion publica, sin datos del juego)
+        run: |
+          git clone --depth 1 https://github.com/RSDKModding/Sonic-Mania-Decompilation src
+          cd src
+          git submodule update --init --recursive --depth 1
+          git log -1 --format=%H > ../version_mania.txt
+          git -C dependencies/RSDKv5 log -1 --format=%H > ../version_rsdk.txt
+      - name: Compilar
+        run: |
+          cd src
+          cmake -B build -DRETRO_SUBSYSTEM=${{ matrix.sub }} -DCMAKE_BUILD_TYPE=Release
+          cmake --build build --config Release -j"$(nproc)"
+      - name: Empaquetar
+        run: |
+          set -x
+          OUT=SonicMania_Linux_arm64_${{ matrix.sub }}
+          mkdir -p "$OUT/mods"
+          find src/build -type f \( -iname 'RSDKv5*' -o -iname 'RetroEngine' -o -iname 'libGame.so' -o -iname 'Game.so' \) ! -name '*.o' ! -name '*.a' | tee binarios.txt
+          while read -r f; do cp "$f" "$OUT/"; done < binarios.txt
+          ls -la "$OUT"
+          EXE=$(ls "$OUT" | grep -iE '^(RSDKv5U?|RetroEngine)$' | head -1)
+          echo "EXE=$EXE"
+          [ -n "$EXE" ] || { echo "NO SE ENCONTRO EL EJECUTABLE"; find src/build -maxdepth 4 -type f -executable; exit 1; }
+          chmod +x "$OUT/$EXE"
+          echo "$EXE" > "$OUT/EJECUTABLE.txt"
+          ldd "$OUT/$EXE" | tee "$OUT/librerias.txt"
+          # Shaders GL para video/filtros (mod GLShaders, segun el README de la decompilacion)
+          SH=$(find src -type d -name Shaders | head -1)
+          if [ -n "$SH" ]; then
+            mkdir -p "$OUT/mods/GLShaders/Data/RSDKv5"
+            cp -r "$SH" "$OUT/mods/GLShaders/Data/RSDKv5/Shaders"
+            printf 'Name=GLShaders\nDescription=GL3 shaders\nAuthor=Ducky\nVersion=1.0.0\nTargetVersion=5\n' > "$OUT/mods/GLShaders/mod.ini"
+          fi
+          printf '[Mods]\nGLShaders=y\n' > "$OUT/mods/modconfig.ini"
+          cp version_mania.txt version_rsdk.txt "$OUT/"
+          cat > "$OUT/lanzar_mania.sh" <<'LAN'
+          #!/bin/bash
+          # Uso: ./lanzar_mania.sh [carpeta_con_Data.rsdk]
+          AQUI="$(cd "$(dirname "$0")" && pwd)"
+          DATOS="${1:-/media/shute-games/native/sonic-mania}"
+          [ -f "$DATOS/Data.rsdk" ] || { echo "No encuentro Data.rsdk en: $DATOS"; exit 1; }
+          cd "$DATOS" || exit 1
+          [ -d mods ] || cp -r "$AQUI/mods" ./mods
+          exec "$AQUI/$(cat "$AQUI/EJECUTABLE.txt")"
+          LAN
+          sed -i 's/^          //' "$OUT/lanzar_mania.sh"
+          chmod +x "$OUT/lanzar_mania.sh"
+          cat > "$OUT/LEEME.txt" <<'TXT'
+          Sonic Mania (decompilacion RSDKv5) - Linux ARM64, subsistema ${{ matrix.sub }}
+          Sin archivos del juego: necesitas tu propio Data.rsdk de una copia legitima.
+          Uso: ./lanzar_mania.sh /ruta/a/la/carpeta/con/Data.rsdk
+          Dependencias en la Raspberry: libglew2.2 libglfw3 libtheora0 libogg0 (y libsdl2-2.0-0 en la variante SDL2).
+          TXT
+          sed -i 's/^          //' "$OUT/LEEME.txt"
+          zip -r "$OUT.zip" "$OUT"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: SonicMania_Linux_arm64_${{ matrix.sub }}
+          path: SonicMania_Linux_arm64_${{ matrix.sub }}.zip
