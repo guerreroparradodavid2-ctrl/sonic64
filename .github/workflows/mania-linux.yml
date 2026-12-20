@@ -34,8 +34,8 @@ jobs:
           set -x
           OUT=SonicMania_Linux_arm64_${{ matrix.sub }}
           mkdir -p "$OUT/mods"
-          find src/build -type f \( -iname 'RSDKv5*' -o -iname 'RetroEngine' -o -iname 'libGame.so' -o -iname 'Game.so' \) ! -name '*.o' ! -name '*.a' | tee binarios.txt
-          while read -r f; do cp "$f" "$OUT/"; done < binarios.txt
+          cp src/build/dependencies/RSDKv5/RSDKv5U "$OUT/"
+          cp src/build/libGame.so "$OUT/" || cp src/build/dependencies/RSDKv5/libGame.so "$OUT/"
           ls -la "$OUT"
           EXE=$(ls "$OUT" | grep -iE '^(RSDKv5U?|RetroEngine)$' | head -1)
           echo "EXE=$EXE"
@@ -59,6 +59,7 @@ jobs:
           DATOS="${1:-/media/shute-games/native/sonic-mania}"
           [ -f "$DATOS/Data.rsdk" ] || { echo "No encuentro Data.rsdk en: $DATOS"; exit 1; }
           cd "$DATOS" || exit 1
+          export LD_LIBRARY_PATH="$AQUI:$LD_LIBRARY_PATH"
           [ -d mods ] || cp -r "$AQUI/mods" ./mods
           exec "$AQUI/$(cat "$AQUI/EJECUTABLE.txt")"
           LAN
